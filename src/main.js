@@ -7,6 +7,7 @@ let isAnimating = false;
 let animationProgress = 0;
 let basePairs = [];
 let replicationFork = null;
+let newStrands = { strand1: [], strand2: [] };
 
 const BASE_COLORS = {
   'A': 0xff4444,
@@ -97,7 +98,11 @@ function createDNA() {
       strand2: strand2,
       originalY: y,
       isUnzipped: false,
-      isReplicated: false
+      isReplicated: false,
+      newBase1: null,
+      newBase2: null,
+      newBond1: null,
+      newBond2: null
     };
 
     basePairs.push(basePair);
@@ -193,6 +198,35 @@ function resetDNA() {
     pair.strand2.visible = true;
     pair.base1.position.y = pair.originalY;
     pair.base2.position.y = pair.originalY;
+
+    const originalAngle = pair.index * 0.4;
+    pair.base1.position.x = Math.cos(originalAngle) * 3;
+    pair.base2.position.x = Math.cos(originalAngle + Math.PI) * 3;
+
+    if (pair.newBase1) {
+      dnaGroup.remove(pair.newBase1);
+      pair.newBase1.geometry.dispose();
+      pair.newBase1.material.dispose();
+      pair.newBase1 = null;
+    }
+    if (pair.newBase2) {
+      dnaGroup.remove(pair.newBase2);
+      pair.newBase2.geometry.dispose();
+      pair.newBase2.material.dispose();
+      pair.newBase2 = null;
+    }
+    if (pair.newBond1) {
+      dnaGroup.remove(pair.newBond1);
+      pair.newBond1.geometry.dispose();
+      pair.newBond1.material.dispose();
+      pair.newBond1 = null;
+    }
+    if (pair.newBond2) {
+      dnaGroup.remove(pair.newBond2);
+      pair.newBond2.geometry.dispose();
+      pair.newBond2.material.dispose();
+      pair.newBond2 = null;
+    }
   });
 
   const btn = document.getElementById('toggle-animation');
@@ -220,6 +254,62 @@ function startReplication() {
         const originalAngle = pair.index * 0.4;
         pair.base1.position.x = Math.cos(originalAngle) * 3 + separation;
         pair.base2.position.x = Math.cos(originalAngle + Math.PI) * 3 - separation;
+
+        if (!pair.newBase1) {
+          const newBase1Type = BASE_COMPLEMENTS[pair.base1.userData.type];
+          const newBase2Type = BASE_COMPLEMENTS[pair.base2.userData.type];
+
+          pair.newBase1 = createBase(newBase1Type, BASE_COLORS[newBase1Type]);
+          pair.newBase2 = createBase(newBase2Type, BASE_COLORS[newBase2Type]);
+
+          pair.newBase1.position.copy(pair.base1.position);
+          pair.newBase2.position.copy(pair.base2.position);
+
+          pair.newBase1.material.opacity = 0;
+          pair.newBase1.material.transparent = true;
+          pair.newBase2.material.opacity = 0;
+          pair.newBase2.material.transparent = true;
+
+          dnaGroup.add(pair.newBase1);
+          dnaGroup.add(pair.newBase2);
+
+          pair.newBond1 = createBond(pair.base1.position, pair.newBase1.position);
+          pair.newBond2 = createBond(pair.base2.position, pair.newBase2.position);
+          pair.newBond1.material.opacity = 0;
+          pair.newBond1.material.transparent = true;
+          pair.newBond2.material.opacity = 0;
+          pair.newBond2.material.transparent = true;
+          dnaGroup.add(pair.newBond1);
+          dnaGroup.add(pair.newBond2);
+        }
+
+        const fadeIn = Math.min((forkPosition - i) * 0.2, 1);
+        pair.newBase1.material.opacity = fadeIn;
+        pair.newBase2.material.opacity = fadeIn;
+        pair.newBond1.material.opacity = fadeIn;
+        pair.newBond2.material.opacity = fadeIn;
+
+        pair.newBase1.position.x = pair.base1.position.x - separation * 0.5;
+        pair.newBase2.position.x = pair.base2.position.x + separation * 0.5;
+
+        const bondDir1 = new THREE.Vector3().subVectors(pair.newBase1.position, pair.base1.position);
+        const bondDir2 = new THREE.Vector3().subVectors(pair.newBase2.position, pair.base2.position);
+        
+        if (bondDir1.length() > 0.1) {
+          pair.newBond1.position.copy(new THREE.Vector3().addVectors(pair.base1.position, pair.newBase1.position).multiplyScalar(0.5));
+          pair.newBond1.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bondDir1.normalize());
+          pair.newBond1.scale.y = bondDir1.length() / 6;
+        }
+        
+        if (bondDir2.length() > 0.1) {
+          pair.newBond2.position.copy(new THREE.Vector3().addVectors(pair.base2.position, pair.newBase2.position).multiplyScalar(0.5));
+          pair.newBond2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), bondDir2.normalize());
+          pair.newBond2.scale.y = bondDir2.length() / 6;
+        }
+
+        if (fadeIn >= 1) {
+          pair.isReplicated = true;
+        }
       }
     } else if (i === forkPosition && pair.isUnzipped === false) {
       pair.bond.visible = false;
@@ -253,6 +343,12 @@ function animate() {
       const wave = Math.sin(Date.now() * 0.002 + index * 0.1) * 0.1;
       pair.base1.position.y = pair.originalY + wave;
       pair.base2.position.y = pair.originalY + wave;
+      if (pair.newBase1) {
+        pair.newBase1.position.y = pair.originalY + wave;
+      }
+      if (pair.newBase2) {
+        pair.newBase2.position.y = pair.originalY + wave;
+      }
     }
   });
 
