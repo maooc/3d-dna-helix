@@ -144,6 +144,20 @@ function createBond(start, end) {
   return bond;
 }
 
+function updateBond(bond, start, end) {
+  const direction = new THREE.Vector3().subVectors(end, start);
+  const length = direction.length();
+  const midpoint = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+  
+  bond.position.copy(midpoint);
+  bond.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0),
+    direction.clone().normalize()
+  );
+  
+  bond.scale.set(1, length / bond.geometry.parameters.height, 1);
+}
+
 function createStrand(x, y, z) {
   const geometry = new THREE.SphereGeometry(0.2, 8, 8);
   const material = new THREE.MeshStandardMaterial({
@@ -191,8 +205,41 @@ function resetDNA() {
     pair.bond.visible = true;
     pair.strand1.visible = true;
     pair.strand2.visible = true;
-    pair.base1.position.y = pair.originalY;
-    pair.base2.position.y = pair.originalY;
+    
+    const originalAngle = pair.index * 0.4;
+    const helixRadius = 3;
+    const x1 = Math.cos(originalAngle) * helixRadius;
+    const z1 = Math.sin(originalAngle) * helixRadius;
+    const x2 = Math.cos(originalAngle + Math.PI) * helixRadius;
+    const z2 = Math.sin(originalAngle + Math.PI) * helixRadius;
+    
+    pair.base1.position.set(x1, pair.originalY, z1);
+    pair.base2.position.set(x2, pair.originalY, z2);
+
+    if (pair.newBase1) {
+      dnaGroup.remove(pair.newBase1);
+      pair.newBase1.geometry.dispose();
+      pair.newBase1.material.dispose();
+      pair.newBase1 = null;
+    }
+    if (pair.newBase2) {
+      dnaGroup.remove(pair.newBase2);
+      pair.newBase2.geometry.dispose();
+      pair.newBase2.material.dispose();
+      pair.newBase2 = null;
+    }
+    if (pair.newBond1) {
+      dnaGroup.remove(pair.newBond1);
+      pair.newBond1.geometry.dispose();
+      pair.newBond1.material.dispose();
+      pair.newBond1 = null;
+    }
+    if (pair.newBond2) {
+      dnaGroup.remove(pair.newBond2);
+      pair.newBond2.geometry.dispose();
+      pair.newBond2.material.dispose();
+      pair.newBond2 = null;
+    }
   });
 
   const btn = document.getElementById('toggle-animation');
@@ -213,13 +260,53 @@ function startReplication() {
     if (i < forkPosition) {
       if (!pair.isUnzipped) {
         pair.isUnzipped = true;
+        pair.bond.visible = false;
       }
 
       if (pair.isUnzipped && !pair.isReplicated) {
         const separation = Math.min((forkPosition - i) * 0.3, 3);
         const originalAngle = pair.index * 0.4;
-        pair.base1.position.x = Math.cos(originalAngle) * 3 + separation;
-        pair.base2.position.x = Math.cos(originalAngle + Math.PI) * 3 - separation;
+        
+        const helixRadius = 3;
+        const x1 = Math.cos(originalAngle) * helixRadius;
+        const z1 = Math.sin(originalAngle) * helixRadius;
+        const x2 = Math.cos(originalAngle + Math.PI) * helixRadius;
+        const z2 = Math.sin(originalAngle + Math.PI) * helixRadius;
+        
+        pair.base1.position.set(x1 + separation, pair.originalY, z1);
+        pair.base2.position.set(x2 - separation, pair.originalY, z2);
+
+        if (!pair.newBase1) {
+          const newBase1Type = BASE_COMPLEMENTS[pair.base1.userData.type];
+          pair.newBase1 = createBase(newBase1Type, BASE_COLORS[newBase1Type]);
+          pair.newBase1.userData.isNewStrand = true;
+          dnaGroup.add(pair.newBase1);
+        }
+        if (!pair.newBase2) {
+          const newBase2Type = BASE_COMPLEMENTS[pair.base2.userData.type];
+          pair.newBase2 = createBase(newBase2Type, BASE_COLORS[newBase2Type]);
+          pair.newBase2.userData.isNewStrand = true;
+          dnaGroup.add(pair.newBase2);
+        }
+
+        pair.newBase1.position.set(x1 + separation, pair.originalY, z1 + 1.5);
+        pair.newBase2.position.set(x2 - separation, pair.originalY, z2 - 1.5);
+
+        if (!pair.newBond1) {
+          pair.newBond1 = createBond(pair.base1.position, pair.newBase1.position);
+          dnaGroup.add(pair.newBond1);
+        } else {
+          updateBond(pair.newBond1, pair.base1.position, pair.newBase1.position);
+        }
+        
+        if (!pair.newBond2) {
+          pair.newBond2 = createBond(pair.base2.position, pair.newBase2.position);
+          dnaGroup.add(pair.newBond2);
+        } else {
+          updateBond(pair.newBond2, pair.base2.position, pair.newBase2.position);
+        }
+
+        pair.isReplicated = true;
       }
     } else if (i === forkPosition && pair.isUnzipped === false) {
       pair.bond.visible = false;
