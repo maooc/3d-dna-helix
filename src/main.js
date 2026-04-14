@@ -7,6 +7,8 @@ let isAnimating = false;
 let animationProgress = 0;
 let basePairs = [];
 let replicationFork = null;
+let newStrand1Bases = [];
+let newStrand2Bases = [];
 
 const BASE_COLORS = {
   'A': 0xff4444,
@@ -183,6 +185,17 @@ function resetDNA() {
   isAnimating = false;
   animationProgress = 0;
 
+  newStrand1Bases.forEach(item => {
+    dnaGroup.remove(item.newBase);
+    dnaGroup.remove(item.bond);
+  });
+  newStrand2Bases.forEach(item => {
+    dnaGroup.remove(item.newBase);
+    dnaGroup.remove(item.bond);
+  });
+  newStrand1Bases = [];
+  newStrand2Bases = [];
+
   basePairs.forEach(pair => {
     pair.isUnzipped = false;
     pair.isReplicated = false;
@@ -191,8 +204,17 @@ function resetDNA() {
     pair.bond.visible = true;
     pair.strand1.visible = true;
     pair.strand2.visible = true;
-    pair.base1.position.y = pair.originalY;
-    pair.base2.position.y = pair.originalY;
+    const originalAngle = pair.index * 0.4;
+    pair.base1.position.set(
+      Math.cos(originalAngle) * 3,
+      pair.originalY,
+      Math.sin(originalAngle) * 3
+    );
+    pair.base2.position.set(
+      Math.cos(originalAngle + Math.PI) * 3,
+      pair.originalY,
+      Math.sin(originalAngle + Math.PI) * 3
+    );
   });
 
   const btn = document.getElementById('toggle-animation');
@@ -204,29 +226,78 @@ function resetDNA() {
 function startReplication() {
   if (!isAnimating) return;
 
-  animationProgress += 0.02;
+  animationProgress += 0.015;
   const forkPosition = Math.floor(animationProgress * basePairs.length);
 
   for (let i = 0; i < basePairs.length; i++) {
     const pair = basePairs[i];
+    const originalAngle = pair.index * 0.4;
 
     if (i < forkPosition) {
       if (!pair.isUnzipped) {
         pair.isUnzipped = true;
+        pair.bond.visible = false;
       }
 
+      const separation = Math.min((forkPosition - i) * 0.25, 4);
+      pair.base1.position.x = Math.cos(originalAngle) * 3 + separation;
+      pair.base2.position.x = Math.cos(originalAngle + Math.PI) * 3 - separation;
+
       if (pair.isUnzipped && !pair.isReplicated) {
-        const separation = Math.min((forkPosition - i) * 0.3, 3);
-        const originalAngle = pair.index * 0.4;
-        pair.base1.position.x = Math.cos(originalAngle) * 3 + separation;
-        pair.base2.position.x = Math.cos(originalAngle + Math.PI) * 3 - separation;
+        pair.isReplicated = true;
+
+        const base1Type = pair.base1.userData.type;
+        const base2Type = pair.base2.userData.type;
+        const complement1Type = BASE_COMPLEMENTS[base1Type];
+        const complement2Type = BASE_COMPLEMENTS[base2Type];
+
+        const newComplementForBase1 = createBase(complement1Type, BASE_COLORS[complement1Type]);
+        const newComplementForBase2 = createBase(complement2Type, BASE_COLORS[complement2Type]);
+
+        const newX1 = Math.cos(originalAngle) * 3 + separation - 1.5;
+        const newZ1 = Math.sin(originalAngle) * 3;
+        newComplementForBase1.position.set(newX1, pair.originalY, newZ1);
+
+        const newX2 = Math.cos(originalAngle + Math.PI) * 3 - separation + 1.5;
+        const newZ2 = Math.sin(originalAngle + Math.PI) * 3;
+        newComplementForBase2.position.set(newX2, pair.originalY, newZ2);
+
+        const newBond1 = createBond(pair.base1.position, newComplementForBase1.position);
+        const newBond2 = createBond(pair.base2.position, newComplementForBase2.position);
+
+        dnaGroup.add(newComplementForBase1);
+        dnaGroup.add(newComplementForBase2);
+        dnaGroup.add(newBond1);
+        dnaGroup.add(newBond2);
+
+        newStrand1Bases.push({ original: pair.base1, newBase: newComplementForBase1, bond: newBond1 });
+        newStrand2Bases.push({ original: pair.base2, newBase: newComplementForBase2, bond: newBond2 });
       }
-    } else if (i === forkPosition && pair.isUnzipped === false) {
-      pair.bond.visible = false;
+
+      if (pair.isReplicated) {
+        const replicatedPair1 = newStrand1Bases.find(p => p.original === pair.base1);
+        const replicatedPair2 = newStrand2Bases.find(p => p.original === pair.base2);
+
+        if (replicatedPair1) {
+          replicatedPair1.bond.position.copy(new THREE.Vector3().addVectors(pair.base1.position, replicatedPair1.newBase.position).multiplyScalar(0.5));
+          replicatedPair1.bond.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3().subVectors(replicatedPair1.newBase.position, pair.base1.position).normalize()
+          );
+        }
+
+        if (replicatedPair2) {
+          replicatedPair2.bond.position.copy(new THREE.Vector3().addVectors(pair.base2.position, replicatedPair2.newBase.position).multiplyScalar(0.5));
+          replicatedPair2.bond.quaternion.setFromUnitVectors(
+            new THREE.Vector3(0, 1, 0),
+            new THREE.Vector3().subVectors(replicatedPair2.newBase.position, pair.base2.position).normalize()
+          );
+        }
+      }
     }
   }
 
-  if (animationProgress < 1.5) {
+  if (animationProgress < 1.2) {
     setTimeout(startReplication, 50);
   } else {
     document.getElementById('status').textContent = '状态: 复制完成';
